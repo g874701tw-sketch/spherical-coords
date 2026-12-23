@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>球面坐標公式動畫</title>
+<style>
+  body{margin:0;font-family:sans-serif;background:#f4f7fb;color:#222;text-align:center}
+  #wrap{max-width:720px;margin:auto;padding:10px}
+  canvas{width:100%;background:#fff;border-radius:12px;touch-action:none;cursor:grab}
+  #text{background:#fff;border-radius:12px;padding:12px;margin:8px 0;min-height:110px;line-height:1.8;font-size:17px}
+  button{padding:8px 16px;margin:3px;border:0;border-radius:8px;background:#3b6fd8;color:#fff;font-size:15px}
+  label{display:block;margin:6px}
+  input{width:55%;vertical-align:middle}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h3>東經 θ、北緯 φ → (x, y, z)</h3>
+  <canvas id="c" width="720" height="560"></canvas>
+  <div id="text"></div>
+  <button id="prev">◀ 上一步</button>
+  <button id="play">⏸ 暫停</button>
+  <button id="next">下一步 ▶</button>
+  <label>經度 θ：<input id="th" type="range" min="-180" max="180" value="55"> <b id="thv"></b></label>
+  <label>緯度 φ：<input id="ph" type="range" min="-90" max="90" value="50"> <b id="phv"></b></label>
+</div>
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
+const R=200, D=Math.PI/180;
+let az=25*D, el=20*D, step=0, t=0, playing=true, last=0, drag=null;
+
+const steps=[
+  '<b>步驟 1：建立坐標系</b><br>地心為原點 O，赤道面是 xy 平面，z 軸指向北極。<br>x 軸指向經度 0° 與赤道的交點。',
+  '<b>步驟 2：用經緯度找到點 P</b><br>先沿赤道向東轉 <span style="color:#e67e22">θ</span>，再向北抬升 <span style="color:#8e44ad">φ</span>。<br>OP = r',
+  '<b>步驟 3：拆成「高度」和「水平」</b><br>從 P 向赤道面作垂線，垂足為 A，△OAP 是直角三角形。<br><b style="color:#d62828">z = AP = r sin φ</b><br><b style="color:#2a9d4b">OA = r cos φ</b>',
+  '<b>步驟 4：在赤道面上再拆一次</b><br>把 OA 分解到 x、y 方向：<br><b style="color:#1d6fd1">x = OA cos θ = r cos φ cos θ</b><br><b style="color:#c2187a">y = OA sin θ = r cos φ sin θ</b>',
+  '<b>步驟 5：完成！🎉</b><br><b>(x, y, z) = (r cos φ cos θ, r cos φ sin θ, r sin φ)</b><br>拖曳圖形可旋轉視角，也可以調整滑桿觀察。'
+];
+
+function pr([x,y,z]){
+  const sx=-Math.sin(az)*x+Math.cos(az)*y;
+  const sy=-Math.sin(el)*(Math.cos(az)*x+Math.sin(az)*y)+Math.cos(el)*z;
+  return [360+sx,285-sy];
+}
+function path(pts,color,w=2,dash=[]){
+  g.beginPath();g.strokeStyle=color;g.lineWidth=w;g.setLineDash(dash);
+  pts.forEach((p,i)=>{const q=pr(p);i?g.lineTo(...q):g.moveTo(...q)});
+  g.stroke();g.setLineDash([]);
+}
+const curve=(f,a,b)=>Array.from({length:81},(_,i)=>f(a+(b-a)*i/80));
+const lerp=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+function label(s,p,color,dx=6,dy=-6){
+  const q=pr(p);g.font='bold 19px sans-serif';g.fillStyle=color;g.fillText(s,q[0]+dx,q[1]+dy);
+}
+function dot(p,color){g.beginPath();g.fillStyle=color;g.arc(...pr(p),5,0,7);g.fill();}
+
+function draw(){
+  const th=$('th').value*D, ph=$('ph').value*D;
+  $('thv').textContent=$('th').value+'°';$('phv').textContent=$('ph').value+'°';
+  g.clearRect(0,0,720,560);
+  g.beginPath();g.arc(360,285,R,0,7);g.strokeStyle='#999';g.lineWidth=2;g.stroke();
+  path(curve(a=>[R*Math.cos(a),R*Math.sin(a),0],0,2*Math.PI),'#aaa');
+  [['x',[1,0,0]],['y',[0,1,0]],['z',[0,0,1]]].forEach(([n,v])=>{
+    const end=v.map(c=>c*R*1.3);path([[0,0,0],end],'#333');dot(end,'#333');label(n,end,'#333');
+  });
+  label('O',[0,0,0],'#333',-20,-4);
+
+  const k=i=>step>i?1:step===i?Math.min(t/0.7,1):0;
+  const P=[R*Math.cos(ph)*Math.cos(th),R*Math.cos(ph)*Math.sin(th),R*Math.sin(ph)];
+  const A=[P[0],P[1],0], B=[P[0],0,0], C=[0,P[1],0];
+
+  if(step>=1){
+    const a=k(1), t1=th*Math.min(a*2,1), p1=ph*Math.max(a*2-1,0);
+    const Q=[R*Math.cos(p1)*Math.cos(t1),R*Math.cos(p1)*Math.sin(t1),R*Math.sin(p1)];
+    path(curve(u=>[R*Math.cos(u)*Math.cos(th),R*Math.cos(u)*Math.sin(th),R*Math.sin(u)],-Math.PI/2,Math.PI/2),'#bbb',1.5,[5,5]);
+    path(curve(u=>[50*Math.cos(u),50*Math.sin(u),0],0,t1),'#e67e22',4);
+    label('θ',[65*Math.cos(t1/2),65*Math.sin(t1/2),0],'#e67e22',-5,14);
+    path(curve(u=>[65*Math.cos(u)*Math.cos(th),65*Math.cos(u)*Math.sin(th),65*Math.sin(u)],0,p1),'#8e44ad',4);
+    if(a>0.5)label('φ',[80*Math.cos(p1/2)*Math.cos(th),80*Math.cos(p1/2)*Math.sin(th),80*Math.sin(p1/2)],'#8e44ad',0,6);
+    path([[0,0,0],Q],'#333',3);dot(Q,'#333');label('P',Q,'#333');
+    label('r',lerp([0,0,0],Q,0.6),'#333',-18,-4);
+  }
+  if(step>=2){
+    const a=k(2);
+    path([P,lerp(P,A,a)],'#d62828',5);
+    path([[0,0,0],lerp([0,0,0],A,a)],'#2a9d4b',5);
+    if(a===1){dot(A,'#d62828');label('A',A,'#d62828',6,18);
+      label('r sin φ',lerp(A,P,0.5),'#d62828',8,0);
+      if(step===2)label('r cos φ',lerp([0,0,0],A,0.6),'#2a9d4b',0,24);}
+  }
+  if(step>=3){
+    const a=k(3);
+    path([A,lerp(A,B,a)],'#999',2,[6,4]);path([A,lerp(A,C,a)],'#999',2,[6,4]);
+    path([[0,0,0],lerp([0,0,0],B,a)],'#1d6fd1',6);
+    path([B,lerp(B,A,a)],'#c2187a',6);
+    if(a===1){dot(B,'#1d6fd1');dot(C,'#c2187a');
+      label('B',B,'#1d6fd1',-20,4);label('C',C,'#c2187a');
+      label('x',lerp([0,0,0],B,0.5),'#1d6fd1',-18,0);
+      label('y',lerp(B,A,0.5),'#c2187a',0,22);}
+  }
+  if(step===4){
+    const H=[0,0,P[2]];
+    path([P,H],'#999',2,[6,4]);dot(H,'#d62828');label('z',H,'#d62828',-18,0);
+    g.globalAlpha=0.5+0.5*Math.sin(t*4);dot(P,'#f4b400');g.globalAlpha=1;
+  }
+}
+
+function go(s){step=(s+5)%5;t=0;$('text').innerHTML=steps[step];}
+function setPlay(v){playing=v;$('play').textContent=v?'⏸ 暫停':'▶ 自動播放';}
+$('prev').onclick=()=>{setPlay(false);go(step-1)};
+$('next').onclick=()=>{setPlay(false);go(step+1)};
+$('play').onclick=()=>setPlay(!playing);
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+cv.onpointermove=e=>{
+  if(!drag)return;
+  az-=(e.clientX-drag[0])*0.008;
+  el=Math.max(-1.4,Math.min(1.4,el+(e.clientY-drag[1])*0.008));
+  drag=[e.clientX,e.clientY];
+};
+function loop(now){
+  t+=Math.min((now-last)/3000,0.05);last=now;
+  if(playing&&t>(step===4?2.5:1.5))go(step+1);
+  draw();requestAnimationFrame(loop);
+}
+go(0);requestAnimationFrame(loop);
+</script>
+</body>
+</html>
